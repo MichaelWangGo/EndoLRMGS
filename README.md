@@ -12,6 +12,11 @@ To address these issues we propose **EndoLRMGS**, that combines **Large Reconstr
 
 ![m3dris-architecture](media/pipeline.png)
 
+## Frequency-Modulated Gaussian Splatting
+
+If you are only interested in FMGS, please refer to another repo: https://github.com/MichaelWangGo/Frequency-Modulated-Gaussian-Splatting.git
+
+
 ##  Supplementary results
 
 ![EndoLRMGS Demo](media/demo.gif)
@@ -210,22 +215,19 @@ python ./evaluation/tools_reprojection_loss.py
 
 To generate a spinning point cloud, please refer to another repo: https://github.com/MichaelWangGo/3D_spinning_visualization.git
 
-## Frequency-Modulated Gaussian Splatting
 
-If you are only interested in FMGS, please refer to another repo: https://github.com/MichaelWangGo/Frequency-Modulated-Gaussian-Splatting.git
-
-<!-- ## 📑 Citation
+## 📑 Citation
 
 If you find this repository useful for your research, please consider citing our work:
 
 ```
-@article{xuwang_EndoLRMGS,
-  title={EndoLRMGS: Complete Endoscopic Scene Reconstruction combining Large Reconstruction Modelling and Gaussian Splatting},
-  author={Xu Wang, Shuai Zhang, Baoru Huang, Jialang Xu, Danail Stoyanov, and Evangelos B. Mazomenos,
-  journal={arXiv preprint arXiv:2503.22437},
-  year={2025}
-}
-``` -->
+@ARTICLE{11579428,
+  author={Wang, Xu and Zhang, Shuai and Huang, Baoru and Xu, Jialang and Stoyanov, Danail and Mazomenos, Evangelos B.},
+  journal={IEEE Transactions on Medical Imaging}, 
+  title={EndoLRMGS: Combining Large Reconstruction Modelling and Gaussian Splatting for Complete Endoscopic Scene Reconstruction}, 
+  year={2026},
+  doi={10.1109/TMI.2026.3707404}}
+```
 
 ## 🙏 Acknowledgements
 
