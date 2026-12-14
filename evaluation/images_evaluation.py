@@ -113,12 +113,18 @@ def load_depth_image(depth_path):
 
 
 def main():
+    import argparse
+
+    parser = argparse.ArgumentParser(description='Evaluate rendered RGB and depth images')
+    parser.add_argument('--rendered-dir', default='/workspace/EndoLRMGS/ablation_study/stereomis/v4/right_view_reprojected_images')
+    parser.add_argument('--rendered-depth-dir', default='./stereomis/p2_6/sam_3d_objects/rendered_depth')
+    args = parser.parse_args()
     # Define paths
-    rendered_dir = '/workspace/EndoLRMGS/ablation_study/stereomis/v4/right_view_reprojected_images'
+    rendered_dir = args.rendered_dir
     gt_dir = '/workspace/datasets/endolrm_dataset/stereomis/p2_6/right_finalpass'
     mask_dir = '/workspace/Tracking-Anything-with-DEVA/output/stereomis/base/right_view/binary_mask_deva'
 
-    rendered_depth = '/workspace/EndoLRMGS/stereomis/zxhezexin/openlrm-mix-base-1.1/rendered_depth'
+    rendered_depth = args.rendered_depth_dir
     gt_depth = '/workspace/datasets/endolrm_dataset/stereomis/p2_6/depth'
     
     rendered_files = sorted([f for f in os.listdir(rendered_dir) 

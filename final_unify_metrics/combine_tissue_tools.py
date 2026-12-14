@@ -59,8 +59,11 @@ def process_sequence(tools_path, tissue_path, output_path):
             continue
 
 if __name__ == "__main__":
-    tools_path = "/workspace/EndoLRMGS/stereomis/p3/postprocessed_tools"
-    tissue_path = "/workspace/EndoLRMGS/stereomis/p3/zxhezexin/openlrm-mix-base-1.1/tissue_reconstruction"
-    output_path = "/workspace/EndoLRMGS/stereomis/p3/final_results"
-    
-    process_sequence(tools_path, tissue_path, output_path)
+    import argparse
+
+    parser = argparse.ArgumentParser(description='Combine instrument and tissue point clouds')
+    parser.add_argument('--tools-dir', required=True)
+    parser.add_argument('--tissue-dir', required=True)
+    parser.add_argument('--output-dir', required=True)
+    args = parser.parse_args()
+    process_sequence(args.tools_dir, args.tissue_dir, args.output_dir)

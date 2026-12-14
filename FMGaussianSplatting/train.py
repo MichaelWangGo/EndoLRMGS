@@ -346,3 +346,12 @@ def training(parser, config_path=None):
     return _training(dataset, hyper, opt, pipe, args.test_iterations, args.save_iterations,
                     args.checkpoint_iterations, args.start_checkpoint, args.debug_from, args.extra_mark, args)
 
+
+if __name__ == '__main__':
+    from argparse import ArgumentParser
+
+    parser = ArgumentParser(description='Train FMGaussianSplatting for endoscopic tissue reconstruction')
+    parser.add_argument('--gaussian-config', required=True)
+    args = parser.parse_args()
+    training(ArgumentParser(), config_path=args.gaussian_config)
+

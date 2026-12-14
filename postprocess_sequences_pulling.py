@@ -3,8 +3,9 @@ import open3d as o3d
 import cv2
 from scipy.spatial import ConvexHull
 import os
-import glob
 import pandas as pd
+
+from postprocess_inputs import parse_inputs, sequence_inputs
 import time
 
 
@@ -135,43 +136,6 @@ K1 = np.array([
     [0, 0, 1]
 ])
 
-def get_pointcloud_pairs(pcd_dir):
-    """Get all pairs of point clouds from directory"""
-    # Define possible patterns for mask0 files
-    patterns = [
-        "*_mask0.ply",
-        "*.color_mask0.ply"
-    ]
-    
-    pairs = []
-    
-    # First try to find paired files
-    for pattern in patterns:
-        pcd0_files = sorted(glob.glob(os.path.join(pcd_dir, pattern)))
-        
-        for pcd0_file in pcd0_files:
-            # Handle different naming formats
-            if "stereomis" in pcd0_file:
-                pcd1_file = pcd0_file.replace("_mask0.ply", "_mask1.ply")
-                frame_num = os.path.basename(pcd0_file).split("_")[1]
-            elif "endonerf" in pcd0_file:
-                pcd1_file = pcd0_file.replace(".color_mask0.ply", ".color_mask1.ply")
-                frame_num = os.path.basename(pcd0_file).split("-")[1].split(".")[0]
-            
-            if os.path.exists(pcd1_file):
-                pairs.append((frame_num, pcd0_file, pcd1_file))
-    
-    # If no pairs found, look for individual numbered files
-    if not pairs:
-        numbered_files = sorted(glob.glob(os.path.join(pcd_dir, "[0-9]" * 6 + ".ply")))
-        # Return single files instead of pairs
-        for pcd_file in numbered_files:
-            frame_num = os.path.basename(pcd_file).split(".")[0]
-            pairs.append((frame_num, pcd_file, None))  # Set second file to None
-    
-    return sorted(pairs)
-
-
 def get_z_at_xy(bg_points, target_x, target_y):
     # Find points that match the x,y coordinates 
     matches = bg_points[
@@ -192,7 +156,7 @@ def get_z_at_xy(bg_points, target_x, target_y):
         return int(bg_points[nearest_idx][2])
 
 
-def process_sequence(pcd0_path, pcd1_path, depth_path, mask_path, output_path, frame_num):
+def process_sequence(pcd0_path, pcd1_path, depth_path, mask_path, output_path, frame_num, legacy_coordinates=True):
     """Process a sequence of point clouds with transformations and scaling"""
     # Load point clouds
     pcd0 = o3d.io.read_point_cloud(pcd0_path)
@@ -204,6 +168,9 @@ def process_sequence(pcd0_path, pcd1_path, depth_path, mask_path, output_path, f
     # Find unique colors in mask
     unique_colors = np.unique(mask_rgb.reshape(-1, 3), axis=0)
     unique_colors = unique_colors[~np.all(unique_colors == [0, 0, 0], axis=1)]
+    mesh_count = 1 if pcd1_path is None else 2
+    if len(unique_colors) != mesh_count:
+        raise ValueError(f"Found {mesh_count} meshes for {len(unique_colors)} annotated instruments")
     
     # Process single or paired point clouds based on pcd1_path
     if pcd1_path is not None:
@@ -229,7 +196,7 @@ def process_sequence(pcd0_path, pcd1_path, depth_path, mask_path, output_path, f
         
         points = np.asarray(pcd.points)
         colors = np.asarray(pcd.colors)
-        transformed_points = transform_points(points, T_source, T_target)
+        transformed_points = transform_points(points, T_source, T_target) if legacy_coordinates else points
         
         # Create transformed point cloud and save to initial list
         transformed_pcd_initial = o3d.geometry.PointCloud()
@@ -356,14 +323,14 @@ def process_sequence(pcd0_path, pcd1_path, depth_path, mask_path, output_path, f
         results.append((best_transform[0], best_transform[1], best_transform[2], best_projection))
         
         # Save individual transformed point cloud
-        output_path = os.path.join(output_base_dir, f"final_tool{frame_num}.ply")
+        output_path = os.path.join(os.path.dirname(output_path), f"final_tool{frame_num}.ply")
         o3d.io.write_point_cloud(output_path, transformed_pcd)
         print(f"Tool {idx} - Scale factor: {scale_factor:.4f}")
         print(f"Tool {idx} - Best position: X={best_transform[0]:.4f}, Y={best_transform[1]:.4f}, Z={best_transform[2]:.4f}")
         print(f"Tool {idx} - Best IoU score: {1-best_score:.4f}")
     
     # Save combined initial point clouds before final visualization
-    initial_tools_dir = os.path.join(output_base_dir.replace('postprocessed_tools', 'initial_tools'))
+    initial_tools_dir = os.path.join(os.path.dirname(output_path), 'initial_tools')
     os.makedirs(initial_tools_dir, exist_ok=True)
     
     if len(initial_transformed_pcds) >= 2:
@@ -386,7 +353,7 @@ def process_sequence(pcd0_path, pcd1_path, depth_path, mask_path, output_path, f
         final_vis[(mask0 == 255) & results[0][3]] = [255, 255, 0]
         final_vis[(mask1 == 255) & results[1][3]] = [255, 255, 0]
         
-        cv2.imwrite(os.path.join(output_base_dir, f"projection_comparison_final{frame_num}.png"), final_vis)
+        cv2.imwrite(os.path.join(os.path.dirname(output_path), f"projection_comparison_final{frame_num}.png"), final_vis)
         combined_pcd = transformed_pcds[0] + transformed_pcds[1]
     else:
         # Single point cloud case
@@ -394,7 +361,7 @@ def process_sequence(pcd0_path, pcd1_path, depth_path, mask_path, output_path, f
         final_vis[mask0 == 255] = [255, 0, 0]
         final_vis[results[0][3]] = [0, 255, 0]
         final_vis[(mask0 == 255) & results[0][3]] = [255, 255, 0]
-        cv2.imwrite(os.path.join(output_base_dir, f"projection_comparison_final{frame_num}.png"), final_vis)
+        cv2.imwrite(os.path.join(os.path.dirname(output_path), f"projection_comparison_final{frame_num}.png"), final_vis)
         combined_pcd = transformed_pcds[0]
 
     # After processing tools, save initial projection visualization
@@ -406,45 +373,37 @@ def process_sequence(pcd0_path, pcd1_path, depth_path, mask_path, output_path, f
         initial_vis[initial_projections[1]] = [0, 255, 0]  # Initial projection tool2 in cyan
         initial_vis[(mask0 == 255) & initial_projections[0]] = [255, 255, 0]   # Overlap tool1 in yellow
         initial_vis[(mask1 == 255) & initial_projections[1]] = [255, 255, 0] # Overlap tool2 in white
-        cv2.imwrite(os.path.join(output_base_dir, f"projection_comparison_initial{frame_num}.png"), initial_vis)
+        cv2.imwrite(os.path.join(os.path.dirname(output_path), f"projection_comparison_initial{frame_num}.png"), initial_vis)
     elif len(initial_projections) == 1:
         initial_vis = np.zeros((height, width, 3), dtype=np.uint8)
         initial_vis[mask0 == 255] = [255, 0, 0]
         initial_vis[initial_projections[0]] = [0, 255, 0]
         initial_vis[(mask0 == 255) & initial_projections[0]] = [255, 255, 0]
-        cv2.imwrite(os.path.join(output_base_dir, f"projection_comparison_initial{frame_num}.png"), initial_vis)
+        cv2.imwrite(os.path.join(os.path.dirname(output_path), f"projection_comparison_initial{frame_num}.png"), initial_vis)
 
     o3d.io.write_point_cloud(output_path, combined_pcd)
     
     return transformed_pcds, initial_iou_scores, final_iou_scores
 
 if __name__ == "__main__":
-    # Define base directories
-    pcd_base_dir = "/workspace/EndoLRMGS/endonerf/pulling/zxhezexin/openlrm-mix-base-1.1/meshes"
-    depth_base_dir = "/workspace/EndoLRMGS/endonerf/pulling/zxhezexin/openlrm-mix-base-1.1/rendered_depth"
-    mask_base_dir = "/workspace/datasets/endolrm_dataset/endonerf/pulling/Annotations"
-    output_base_dir = "/workspace/EndoLRMGS/endonerf/pulling/postprocessed_tools"
-    
-    # Create output folder if it doesn't exist
-    os.makedirs(output_base_dir, exist_ok=True)
-    
-    # Get all pairs of point clouds
-    pointcloud_pairs = get_pointcloud_pairs(pcd_base_dir)
-    # import ipdb; ipdb.set_trace()
-    # Create lists to store results
+    args = parse_inputs()
+    output_base_dir = args.output_dir
+    output_base_dir.mkdir(parents=True, exist_ok=True)
     all_results = []
-    
-    # Process each pair
-    for frame_num, pcd0_path, pcd1_path in pointcloud_pairs:
-        # import ipdb; ipdb.set_trace()
-        depth_path = os.path.join(depth_base_dir, f"frame-{frame_num}.color_endo_depth.png")
-        mask_path = os.path.join(mask_base_dir, f"frame-{frame_num}.color.png")
-        output_path = os.path.join(output_base_dir, f"frame_{frame_num}_combined.ply")
-        
+
+    for frame_num, pcd_paths, depth_path, mask_path, output_path in sequence_inputs(args):
+        if len(pcd_paths) > 2:
+            print(f"Skipping frame {frame_num}, this dataset's OPjPO supports up to 2 instruments")
+            continue
+        pcd0_path = pcd_paths[0]
+        pcd1_path = pcd_paths[1] if len(pcd_paths) == 2 else None
         if os.path.exists(depth_path) and os.path.exists(mask_path):
             print(f"Processing frame {frame_num}...")
             try:
-                final_pcds, initial_ious, final_ious = process_sequence(pcd0_path, pcd1_path, depth_path, mask_path, output_path, frame_num)
+                final_pcds, initial_ious, final_ious = process_sequence(
+                    pcd0_path, pcd1_path, depth_path, mask_path, output_path, frame_num,
+                    legacy_coordinates=args.legacy_lrm_coordinates,
+                )
                 result_dict = {'frame': frame_num}
                 if len(initial_ious) >= 2:
                     result_dict.update({
@@ -472,4 +431,3 @@ if __name__ == "__main__":
     print(f"IoU scores saved to: {csv_path}")
     
     print("Processing complete. Final point clouds saved to:", output_base_dir)
-

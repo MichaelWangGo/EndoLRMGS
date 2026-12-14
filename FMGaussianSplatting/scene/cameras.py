@@ -7,7 +7,7 @@ class Camera(nn.Module):
     def __init__(self, colmap_id, R, T, FoVx, FoVy, image, depth, mask, gt_alpha_mask,
                  image_name, uid,
                  trans=np.array([0.0, 0.0, 0.0]), scale=1.0, 
-                 data_device = "cuda", time = 0, Znear=None, Zfar=None
+                 data_device = "cuda", time = 0, Znear=None, Zfar=None, source_image_name=None
                  ):
         super(Camera, self).__init__()
 
@@ -18,6 +18,7 @@ class Camera(nn.Module):
         self.FoVx = FoVx
         self.FoVy = FoVy
         self.image_name = image_name
+        self.source_image_name = source_image_name
         self.time = time
         self.mask = mask
         try:

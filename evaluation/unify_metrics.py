@@ -311,11 +311,17 @@ def load_binary_mask(mask_path, target_size):
     return m_bin
 
 def main():
-    
-    tools_pcd_path = "/workspace/EndoLRMGS/ablation_study/stereomis/base/postprocessed_tools"
-    # tools_pcd_path = None # if only test on tissue
-    tissue_pcd_path = "/workspace/EndoLRMGS/ablation_study/stereomis/base/zxhezexin/openlrm-mix-base-1.1/tissue_reconstruction"
-    # tissue_pcd_path = None
+    import argparse
+
+    parser = argparse.ArgumentParser(description='Evaluate reconstructed instrument and tissue point clouds')
+    parser.add_argument('--tools-dir')
+    parser.add_argument('--tissue-dir')
+    args = parser.parse_args()
+    if not (args.tools_dir or args.tissue_dir):
+        parser.error('Specify --tools-dir, --tissue-dir, or both')
+
+    tools_pcd_path = args.tools_dir
+    tissue_pcd_path = args.tissue_dir
     reference_path = "/workspace/datasets/endolrm_dataset/stereomis/p2_6/left_finalpass"
     mask_path = "/workspace/datasets/endolrm_dataset/stereomis/p2_6/binary_mask_deva"
     calib_path = "/workspace/datasets/endolrm_dataset/stereomis/p2_6/frame_data.json"
@@ -323,7 +329,6 @@ def main():
 
     # # tools_pcd_path = "/workspace/EndoLRMGS/endonerf/pulling/postprocessed_tools"
     # tools_pcd_path = None
-    # tissue_pcd_path = "/workspace/EndoLRMGS/endonerf/pulling/zxhezexin/openlrm-mix-base-1.1/tissue_reconstruction"
     # # tissue_pcd_path = None
     # reference_path = "/workspace/datasets/endolrm_dataset/endonerf/pulling/images"
     # mask_path = "/workspace/datasets/endolrm_dataset/endonerf/pulling/binary_mask_deva"
@@ -332,7 +337,6 @@ def main():
 
     # tools_pcd_path = "/workspace/EndoLRMGS/scared/postprocessed_tools"
     # # tools_pcd_path = None
-    # # tissue_pcd_path = "/workspace/EndoLRMGS/scared/zxhezexin/openlrm-mix-base-1.1/tissue_reconstruction"
     # tissue_pcd_path = None
     # reference_path = "/workspace/datasets/endolrm_dataset/scared/dataset_6/data/left_finalpass"
     # mask_path = "/workspace/datasets/endolrm_dataset/scared/dataset_6/data/binary_mask_deva"

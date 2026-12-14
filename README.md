@@ -1,4 +1,6 @@
-# EndoLRMGS
+# EndoLRMGS Plus
+
+The Plus branch uses SAM 3D Objects to reconstruct surgical instruments and FMGaussianSplatting to reconstruct deformable tissue.
 
 ### 📄Our paper is accepted to [IEEE TMI](https://ieeexplore.ieee.org/document/11579428)
 
@@ -45,7 +47,7 @@ If you are only interested in FMGS, please refer to another repo: https://github
 
 ```bash
 # Clone the repository
-git clone https://github.com/your-username/EndoLRMGS.git
+git clone --branch EndoLRMGS_plus https://github.com/MichaelWangGo/EndoLRMGS.git
 cd EndoLRMGS
 
 # Create and activate Python environment
@@ -67,6 +69,15 @@ cd ..
 # If you encountered error, like "ModuleNotFoundError: No module named 'torch'",
 # please try this : pip install submodules/depth-diff-gaussian-rasterization --no-build-isolation
 ```
+
+Install SAM 3D Objects in its own environment using the [upstream setup instructions](https://github.com/facebookresearch/sam-3d-objects/blob/f91db41/doc/setup.md). From the repository root, fetch the version used by this integration if you do not already have a local copy.
+
+```bash
+git clone https://github.com/facebookresearch/sam-3d-objects.git sam_3d_objects
+git -C sam_3d_objects checkout f91db41
+```
+
+Store the SAM checkpoints under `sam_3d_objects/checkpoints/hf/` or pass an absolute path to `pipeline.yaml` with `--sam-config`. Keep your local SAM checkout and weights in that directory when switching branches.
 
 ## 📂 Dataset Preparation
 
@@ -114,88 +125,60 @@ Download from: [EndoLRMGS_endonerf](https://drive.google.com/drive/folders/1zhYn
 
 ### Inference
 
-For EndoNerf pulling dataset:
+Run instrument reconstruction from the repository root in the SAM environment. For EndoNeRF pulling, set `sequence` to the dataset directory and use the same output directory for both reconstruction commands.
+
 ```bash
-python -m openlrm.launch infer.lrm \
-    --infer ./configs/infer-b-endonerf-pulling.yaml \
-    --model_name zxhezexin/openlrm-mix-base-1.1 \
-    --image_input /workspace/datasets/endolrm_dataset/endonerf/pulling/images \
-    --export_mesh true \
-    --gaussian_config ./FMGaussianSplatting/arguments/endonerf/pulling.py
+sequence=/workspace/datasets/endolrm_dataset/endonerf/pulling
+output=./endonerf/pulling/sam_3d_objects
+python reconstruct.py tools \
+    --image-input "$sequence/images" \
+    --mask-input "$sequence/Annotations" \
+    --output-dir "$output"
 ```
 
-For EndoNerf cutting dataset:
+Each non-black annotation color defines one instrument. A single instrument produces `meshes/<frame>.ply`. When a frame contains multiple instruments, the suffixes are `_mask0`, `_mask1`, and so on. Mesh vertices include color and the pose predicted by SAM in right/down/forward camera coordinates. Black-only annotations produce no mesh. For one frame, pass the image and annotation files directly.
+
+Switch to the FMGaussianSplatting environment to render tissue RGB and depth from the trained checkpoint.
+
 ```bash
-python -m openlrm.launch infer.lrm \
-    --infer ./configs/infer-b-endonerf-cutting.yaml \
-    --model_name zxhezexin/openlrm-mix-base-1.1 \
-    --image_input /workspace/datasets/endolrm_dataset/endonerf/cutting_tissues_twice/images \
-    --export_mesh true \
-    --gaussian_config ./FMGaussianSplatting/arguments/endonerf/cutting.py
+python reconstruct.py tissues \
+    --image-input "$sequence/images" \
+    --gaussian-config FMGaussianSplatting/arguments/endonerf/pulling.py \
+    --output-dir "$output"
 ```
 
-For Stereomis dataset:
-```bash
-python -m openlrm.launch infer.lrm \
-    --infer ./configs/infer-b-stereomis.yaml \
-    --model_name zxhezexin/openlrm-mix-base-1.1 \
-    --image_input /workspace/datasets/endolrm_dataset/stereomis/p2_6/left_finalpass \
-    --export_mesh true \
-    --gaussian_config ./FMGaussianSplatting/arguments/stereomis/stereomis_2_6.py
-```
+RGB and depth PNGs are written to `rendered/` and `rendered_depth/`. Use `--source-path` and `--model-path` to override the dataset and checkpoint directories in the FMGaussian config. Use `--iteration -1` to select the latest checkpoint.
 
-For Scared dataset:
-```bash
-python -m openlrm.launch infer.lrm \
-    --infer ./configs/infer-b-scared.yaml \
-    --model_name zxhezexin/openlrm-mix-base-1.1 \
-    --image_input /workspace/datasets/endolrm_dataset/scared/dataset_6/data/left_finalpass \
-    --export_mesh true \
-    --gaussian_config ./FMGaussianSplatting/arguments/scared/d6k4.py
-```
+| Dataset | Image directory under the sequence | FMGaussian config under `FMGaussianSplatting/arguments/` | OPjPO script |
+| --- | --- | --- | --- |
+| EndoNeRF pulling | `images` | `endonerf/pulling.py` | `postprocess_sequences_pulling.py` |
+| EndoNeRF cutting | `images` | `endonerf/cutting.py` | `postprocess_sequences_cutting.py` |
+| StereoMIS p2_6 | `left_finalpass` | `stereomis/stereomis_2_6.py` | `postprocess_sequences_stereomis.py` |
+| SCARED d6k4 | `data/left_finalpass` | `scared/d6k4.py` | `postprocess_sequences_scared.py` |
 
 ### Training
-To access LRM pretrained model "model.safetensors", please refer to https://huggingface.co/zxhezexin/openlrm-mix-small-1.1/tree/main and save the model in EndoLRMGS/checkpoint/mix-small
-For EndoNerf pulling dataset:
+
+Train the tissue model in the FMGaussianSplatting environment. Update `source_path` and `model_path` in the appropriate dataset config before training.
+
 ```bash
-accelerate launch --config_file ./configs/accelerate-train.yaml \
-    -m openlrm.launch train.lrm \
-    --config ./configs/train-sample.yaml \
-    --no-freeze_gaussian \
-    --gaussian_config ./FMGaussianSplatting/arguments/endonerf/pulling.py
+python -m FMGaussianSplatting.train --gaussian-config FMGaussianSplatting/arguments/endonerf/pulling.py
 ```
 
-For EndoNerf cutting dataset:
-```bash
-accelerate launch --config_file ./configs/accelerate-train.yaml \
-    -m openlrm.launch train.lrm \
-    --config ./configs/train-sample.yaml \
-    --no-freeze_gaussian \
-    --gaussian_config ./FMGaussianSplatting/arguments/endonerf/cutting.py
-```
-
-For Stereomis dataset:
-```bash
-accelerate launch --config_file ./configs/accelerate-train.yaml \
-    -m openlrm.launch train.lrm \
-    --config ./configs/train-sample.yaml \
-    --no-freeze_gaussian \
-    --gaussian_config ./FMGaussianSplatting/arguments/stereomis/stereomis_2_6.py
-```
-
-For Scared dataset:
-```bash
-accelerate launch --config_file ./configs/accelerate-train.yaml \
-    -m openlrm.launch train.lrm \
-    --config ./configs/train-sample.yaml \
-    --no-freeze_gaussian \
-    --gaussian_config ./FMGaussianSplatting/arguments/scared/d6k4.py
-```
+Instrument reconstruction uses the pretrained SAM 3D Objects checkpoint.
 
 ### Optimize surgical instruments via OPjPO
+
+Run the matching script in the FMGaussianSplatting environment. The StereoMIS script contains example camera intrinsics. Set its `K1` matrix from the calibration for your sequence.
+
 ```bash
-python postprocess_sequences_stereomis.py
+python postprocess_sequences_pulling.py \
+    --mesh-dir "$output/meshes" \
+    --depth-dir "$output/rendered_depth" \
+    --mask-dir "$sequence/Annotations" \
+    --output-dir "$output/postprocessed_tools"
 ```
+
+Use `--raw-depth` with a directory of per-frame depth maps named `<frame>.png`. Use `--legacy-lrm-coordinates` when processing meshes from the original EndoLRMGS workflow.
 
 ### Evaluation
 To evaluate the reconstructed tissues and surgical instruments, use the following scripts:
@@ -207,7 +190,6 @@ python ./evaluation/metrics.py
 
 #### Evaluate surgical instruments
 ```bash
-python postprocess_sequences_stereomis.py
 python ./evaluation/tools_reprojection_loss.py
 ```
 
@@ -236,5 +218,6 @@ This project builds upon the following works:
 - [Deformable-3D-Gaussians](https://github.com/ingra14m/Deformable-3D-Gaussians)
 - [Mip-Splatting](https://github.com/autonomousvision/mip-splatting.git)
 - [LRM](https://yiconghong.me/LRM/)
-- [OpenLRM](https://github.com/3DTopia/OpenLRM.git)
+- [OpenLRM](https://github.com/3DTopia/OpenLRM.git) (original EndoLRMGS)
+- [SAM 3D Objects](https://github.com/facebookresearch/sam-3d-objects)
 - [DEVA](https://github.com/hkchengrex/Tracking-Anything-with-DEVA.git)

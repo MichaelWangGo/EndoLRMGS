@@ -3,8 +3,9 @@ import open3d as o3d
 import cv2
 from scipy.spatial import ConvexHull
 import os
-import glob
 import pandas as pd
+
+from postprocess_inputs import parse_inputs, sequence_inputs
 
 # Add CUDA support
 try:
@@ -209,49 +210,6 @@ def process_masked_region(mask, depth, K, use_cuda=True):
     return pcd, points_3d
 
 
-def get_pointcloud_pairs(pcd_dir):
-    """Get all groups of point clouds (up to 3 masks) from directory"""
-    # Define possible patterns for mask0 files
-    patterns = [
-        "*_mask0.ply",
-        "*.color_mask0.ply"
-    ]
-    
-    groups = []
-    for pattern in patterns:
-        pcd0_files = sorted(glob.glob(os.path.join(pcd_dir, pattern)))
-        
-        for pcd0_file in pcd0_files:
-            # Handle different naming formats
-            if "stereomis" in pcd0_file:
-                base_path = pcd0_file.replace("_mask0.ply", "")
-                frame_num = os.path.basename(pcd0_file).split("_")[1]
-                mask_files = [pcd0_file]
-                
-                # Check for mask1 and mask2
-                for mask_idx in [1, 2]:
-                    mask_file = f"{base_path}_mask{mask_idx}.ply"
-                    if os.path.exists(mask_file):
-                        mask_files.append(mask_file)
-                
-            elif "endonerf" in pcd0_file:
-                base_path = pcd0_file.replace(".color_mask0.ply", "")
-                frame_num = os.path.basename(pcd0_file).split("-")[1].split(".")[0]
-                mask_files = [pcd0_file]
-                
-                # Check for mask1 and mask2
-                for mask_idx in [1, 2]:
-                    mask_file = f"{base_path}.color_mask{mask_idx}.ply"
-                    if os.path.exists(mask_file):
-                        mask_files.append(mask_file)
-            
-            # Only add if we have at least 2 masks
-            if len(mask_files) >= 2:
-                groups.append((frame_num, mask_files))
-    
-    return sorted(groups)
-
-
 def get_z_at_xy(bg_points, target_x, target_y):
     # Find points that match the x,y coordinates 
     matches = bg_points[
@@ -271,8 +229,8 @@ def get_z_at_xy(bg_points, target_x, target_y):
         return int(bg_points[nearest_idx][2])
 
 
-def process_sequence(pcd_paths, depth_path, mask_path, output_path, frame_num):
-    """Process a sequence of 2 or 3 point clouds with transformations and scaling."""
+def process_sequence(pcd_paths, depth_path, mask_path, output_path, frame_num, legacy_coordinates=True):
+    """Process instrument point clouds with transformations and scaling."""
     # Load point clouds
     pcd_list = [o3d.io.read_point_cloud(p) for p in pcd_paths]
     # Load mask and depth
@@ -282,9 +240,9 @@ def process_sequence(pcd_paths, depth_path, mask_path, output_path, frame_num):
     # Unique tool colors (exclude black)
     unique_colors = np.unique(mask_rgb.reshape(-1, 3), axis=0)
     unique_colors = unique_colors[~np.all(unique_colors == [0, 0, 0], axis=1)]
-    n_tools = min(len(pcd_list), len(unique_colors))
-    if n_tools < 2:
-        raise ValueError(f"Need ≥2 tools, got {n_tools}")
+    n_tools = len(pcd_list)
+    if n_tools != len(unique_colors):
+        raise ValueError(f"Found {n_tools} meshes for {len(unique_colors)} annotated instruments")
 
     # Build binary masks per tool
     tool_masks = [
@@ -306,7 +264,7 @@ def process_sequence(pcd_paths, depth_path, mask_path, output_path, frame_num):
         # 1. Transform points
         points = np.asarray(pcd.points)
         colors = np.asarray(pcd.colors)
-        transformed_points = transform_points(points, T_source, T_target, use_cuda=CUDA_AVAILABLE)
+        transformed_points = transform_points(points, T_source, T_target, use_cuda=CUDA_AVAILABLE) if legacy_coordinates else points
 
         transformed_pcd_initial = o3d.geometry.PointCloud()
         transformed_pcd_initial.points = o3d.utility.Vector3dVector(transformed_points)
@@ -427,7 +385,7 @@ def process_sequence(pcd_paths, depth_path, mask_path, output_path, frame_num):
         print(f"Tool {tool_idx} - Initial IoU: {initial_iou:.4f} | Final IoU: {best_iou:.4f}")
 
     # Save combined initial point clouds
-    initial_tools_dir = os.path.join(output_base_dir.replace('postprocessed_tools', 'initial_tools'))
+    initial_tools_dir = os.path.join(os.path.dirname(output_path), 'initial_tools')
     os.makedirs(initial_tools_dir, exist_ok=True)
     combined_initial = initial_transformed_pcds[0]
     for extra in initial_transformed_pcds[1:]:
@@ -445,7 +403,7 @@ def process_sequence(pcd_paths, depth_path, mask_path, output_path, frame_num):
         for i, proj in enumerate(initial_projections):
             init_vis[proj] = [0, 255, 0]
             init_vis[(tool_masks[i] == 255) & proj] = [255, 255, 0]
-        cv2.imwrite(os.path.join(output_base_dir, f"projection_comparison_initial{frame_num}.png"), init_vis)
+        cv2.imwrite(os.path.join(os.path.dirname(output_path), f"projection_comparison_initial{frame_num}.png"), init_vis)
 
     # Final projection visualization (use all masks and projections)
     if len(results) >= 1:
@@ -458,7 +416,7 @@ def process_sequence(pcd_paths, depth_path, mask_path, output_path, frame_num):
             proj = res[3]
             final_vis[proj] = [0, 255, 0]
             final_vis[(tool_masks[i] == 255) & proj] = [255, 255, 0]
-        cv2.imwrite(os.path.join(output_base_dir, f"projection_comparison_final{frame_num}.png"), final_vis)
+        cv2.imwrite(os.path.join(os.path.dirname(output_path), f"projection_comparison_final{frame_num}.png"), final_vis)
 
     # Combined final cloud
     combined_final = transformed_pcds[0]
@@ -509,36 +467,21 @@ K1 = np.array([
 
 
 if __name__ == "__main__":
-    # # Define base directories
-    pcd_base_dir = "/workspace/EndoLRMGS/stereomis/p1_new/zxhezexin/openlrm-mix-base-1.1/meshes"
-    depth_base_dir = "/workspace/EndoLRMGS/stereomis/p1_new/zxhezexin/openlrm-mix-base-1.1/rendered_depth"
-    mask_base_dir = "/workspace/datasets/endolrm_dataset/stereomis/p1_new/Annotations"
-    output_base_dir = "/workspace/EndoLRMGS/stereomis/p1_new/postprocessed_tools"
-
-    # Create output folder if it doesn't exist
-    os.makedirs(output_base_dir, exist_ok=True)
-    
-    # Get all pairs of point clouds
-    pointcloud_pairs = get_pointcloud_pairs(pcd_base_dir)
-
-    # Create lists to store results
+    args = parse_inputs()
+    output_base_dir = args.output_dir
+    output_base_dir.mkdir(parents=True, exist_ok=True)
     all_results = []
-    
-    # Process each pair
-    for frame_num, pcd_paths in pointcloud_pairs:
-        depth_path = os.path.join(depth_base_dir, f"frame_{frame_num}_endo_depth.png")
-        # depth_path = os.path.join(depth_base_dir, f"frame_{frame_num}.png")
-        mask_path = os.path.join(mask_base_dir, f"frame_{frame_num}.png")
-        output_path = os.path.join(output_base_dir, f"frame_{frame_num}_combined.ply")
+
+    for frame_num, pcd_paths, depth_path, mask_path, output_path in sequence_inputs(args):
         if not (os.path.exists(depth_path) and os.path.exists(mask_path)):
             print(f"Missing depth or mask file for frame {frame_num}")
             continue
-        if len(pcd_paths) < 2:
-            print(f"Skipping frame {frame_num}, only {len(pcd_paths)} point clouds")
-            continue
         print(f"Processing frame {frame_num} with {len(pcd_paths)} tools...")
         try:
-            final_pcds, initial_ious, final_ious = process_sequence(pcd_paths, depth_path, mask_path, output_path, frame_num)
+            final_pcds, initial_ious, final_ious = process_sequence(
+                pcd_paths, depth_path, mask_path, output_path, frame_num,
+                legacy_coordinates=args.legacy_lrm_coordinates,
+            )
             result_row = {'frame': frame_num}
             for i in range(len(initial_ious)):
                 result_row[f'tool{i+1}_initial_iou'] = initial_ious[i]

@@ -160,7 +160,7 @@ class EndoNeRF_Dataset(object):
             
             cameras.append(Camera(colmap_id=idx,R=R,T=T,FoVx=FovX,FoVy=FovY,image=image, depth=depth, mask=mask, gt_alpha_mask=None,
                           image_name=f"{idx}",uid=idx,data_device=torch.device("cuda"),time=time,
-                          Znear=None, Zfar=None))
+                          Znear=None, Zfar=None, source_image_name=os.path.splitext(os.path.basename(self.image_paths[idx]))[0]))
         return cameras
     
     def get_init_pts(self, sampling='random'):
@@ -446,7 +446,7 @@ class SCARED_Dataset(object):
 
             cameras.append(Camera(colmap_id=idx,R=R,T=T,FoVx=FovX,FoVy=FovY,image=image, depth=depth, mask=mask, gt_alpha_mask=None,
                           image_name=f"{idx}",uid=idx,data_device=torch.device("cuda"),time=time,
-                          Znear=self.depth_near_thresh, Zfar=self.depth_far_thresh))
+                          Znear=self.depth_near_thresh, Zfar=self.depth_far_thresh, source_image_name=self.frame_ids[idx]))
         return cameras
 
     def get_init_pts(self, mode='hgi', sampling='random'):
@@ -695,7 +695,7 @@ class Hamlyn_Dataset(object):
             
             cameras.append(Camera(colmap_id=idx,R=R,T=T,FoVx=FovX,FoVy=FovY,image=image, depth=depth, mask=mask, gt_alpha_mask=None,
                           image_name=f"{idx}",uid=idx,data_device=torch.device("cuda"),time=time,
-                          Znear=None, Zfar=None))
+                          Znear=None, Zfar=None, source_image_name=os.path.splitext(os.path.basename(self.image_paths[idx]))[0]))
         return cameras
     
     def get_init_pts(self, sampling='random'):
@@ -985,7 +985,8 @@ class Stereomis_Dataset(object):
                 colmap_id=idx, R=R, T=T, FoVx=FovX, FoVy=FovY,
                 image=image, depth=depth, mask=mask, gt_alpha_mask=None,
                 image_name=f"{idx}", uid=idx, data_device=torch.device("cuda"),
-                time=time, Znear=None, Zfar=None
+                time=time, Znear=None, Zfar=None,
+                source_image_name=os.path.splitext(os.path.basename(self.image_paths[idx]))[0],
             ))
         return cameras
     
